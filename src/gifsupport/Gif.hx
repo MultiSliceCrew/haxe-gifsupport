@@ -18,6 +18,7 @@ class Gif
 	public var playCount(get, never):Int;
 	public var animated(get, never):Bool;
 	public var averageFrameRate(get, never):Float;
+	public var memorySize(get, never):Float;
 
 	public function new(width:Int, height:Int, loopCount:Int, frames:Array<GifFrame>, version:String = "GIF89a", backgroundColor:Int = -1,
 			pixelAspectRatio:Float = 0, ?comments:Array<String>)
@@ -258,6 +259,16 @@ class Gif
 	function get_animated():Bool
 	{
 		return frames.length > 1;
+	}
+
+	function get_memorySize():Float
+	{
+		return width * 1.0 * height * 4 * frames.length;
+	}
+
+	public function frameDelays(minDelay:Int = 10):Array<Int>
+	{
+		return [for (frame in frames) frame.delay < minDelay ? minDelay : frame.delay];
 	}
 
 	function get_averageFrameRate():Float
