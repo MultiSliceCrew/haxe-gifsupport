@@ -12,12 +12,15 @@ A Haxe/C++ library to support GIF files for projects that use Haxe.
 - Native C++ backend on hxcpp targets (Windows, Linux, macOS, Android, iOS)
 - Pure Haxe fallback for every other target (HTML5, HashLink, Neko, JS, interp)
 - Ready-to-use OpenFL `Bitmap` and HaxeFlixel `FlxSprite` players
+- Forward, reverse and ping-pong playback, frame ranges and frame events
+- Background decoding on threaded targets and a memory-limited GIF cache
+- Flixel animations that keep the delay of every frame and fit the GPU texture size
 - No external dependencies
 
 ## Installation
 
 ```bash
-haxelib git haxe-gifsupport https://github.com/BrenninhoTools/haxe-gifsupport
+haxelib git haxe-gifsupport https://github.com/MultiSliceCrew/haxe-gifsupport
 ```
 
 Lime/OpenFL/Flixel projects:
@@ -158,9 +161,9 @@ sprite.playback.speed = 2;
 sprite.onGifComplete = () -> sprite.kill();
 ```
 
-Works with Flixel 5 and 6. Methods: `loadGif`, `loadGifBytes`, `loadGifAsset`, `loadGifFile`, `playGif`, `pauseGif`, `stopGif`, `gotoGifFrame`.
+Works with Flixel 5 and 6. Methods: `loadGif`, `loadGifBytes`, `loadGifAsset`, `loadGifFile`, `loadGifAsync`, `playGif`, `playGifRange`, `pauseGif`, `resumeGif`, `stopGif`, `gotoGifFrame`. Properties: `gifSpeed`, `gifMode`, `onGifFrame`.
 
-`FlxGifSprite` keeps the exact delay of every frame. To use a GIF as a regular Flixel animation backed by a single texture, use `FlxGifAtlas`:
+`FlxGifSprite` keeps the exact delay of every frame and packs all frames into one texture when they fit (`usesAtlas`), falling back to one texture per frame for very large GIFs. Set `useAtlas = false` before loading to always use one texture per frame. To use a GIF as a regular Flixel animation backed by a single texture, use `FlxGifAtlas`:
 
 ```haxe
 import gifsupport.flixel.FlxGifAtlas;
@@ -171,17 +174,36 @@ FlxGifAtlas.loadGifAsset(sprite, "assets/images/dance.gif", "dance");
 var frames = FlxGifAtlas.framesFromGif(gif, "dance");
 ```
 
-The animation plays at the GIF average frame rate unless `frameRate` is passed, and loops unless the GIF plays only once.
+The animation keeps the delay of every frame by repeating frames at the shortest common delay, unless `frameRate` is passed or `FlxGifAtlas.exactTiming` is `false`. It loops unless the GIF plays only once. Sheets larger than the GPU texture limit (`FlxG.bitmap.maxTextureSize`, or `FlxGifAtlas.maxTextureSize`) are scaled down and the sprite is scaled back up, so the GIF always loads. `loadGifAsset` reuses the texture of GIFs that are already loaded (`FlxGifAtlas.cacheAssets`), and `loadGifAsync` decodes in the background.
 
 ### Playback without a framework
 
 ```haxe
 var playback = new GifPlayback(gif);
+playback.mode = PING_PONG;
+playback.loops = 3;
+playback.onFrame = index -> trace(index);
 playback.play();
+
+playback.playRange(2, 6);
 
 if (playback.update(elapsedMs))
 	draw(gif.frames[playback.frame]);
 ```
+
+`mode` is `FORWARD`, `REVERSE` or `PING_PONG`, `loops` overrides the loop count of the file (`0` loops forever), a negative `speed` plays backwards and `progress` goes from 0 to 1 inside the current range.
+
+### Background decoding and caching
+
+```haxe
+GifLoader.load(bytes, gif -> sprite.loadGif(gif), error -> trace(error));
+GifLoader.loadMany([a, b, c], gifs -> start(gifs));
+
+var gif = GifCache.fromBytes("dance", bytes);
+GifCache.maxMemory = 128 * 1024 * 1024;
+```
+
+`GifLoader` decodes on another thread on targets with threads and calls back on the main thread (Lime's update loop, or `haxe.MainLoop`; call `GifLoader.poll()` yourself in other setups). On other targets it decodes right away. `GifCache` keeps decoded GIFs by key and drops the oldest ones when `maxMemory` is reached. `gif.memorySize` tells how many bytes the frames use.
 
 ## Backends
 
