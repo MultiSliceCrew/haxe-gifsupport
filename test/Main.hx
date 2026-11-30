@@ -5,6 +5,9 @@ import gifsupport.GifEncoder;
 import gifsupport.GifException;
 import gifsupport.GifFrame;
 import gifsupport.GifPlayback;
+import gifsupport.GifPlayMode;
+import gifsupport.GifCache;
+import gifsupport.GifLoader;
 import haxe.crypto.Base64;
 import haxe.crypto.Crc32;
 import haxe.io.Bytes;
@@ -29,6 +32,8 @@ class Main
 		testOptimizer();
 		testDither();
 		testUtilities();
+		testPlayModes();
+		testCacheAndLoader();
 
 		Sys.println('$checks checks, $failures failures');
 		if (failures > 0)
@@ -391,5 +396,77 @@ class Main
 
 		var auto = gif.toSpriteSheet();
 		check(auto.columns * auto.rows >= 4, "auto columns");
+	}
+
+	static function testPlayModes()
+	{
+		var gif = Gif.fromBytes(Base64.decode(FIXTURE));
+
+		var reverse = new GifPlayback(gif);
+		reverse.mode = REVERSE;
+		reverse.loops = 0;
+		reverse.play(true);
+		check(reverse.frame == 3, 'reverse starts at the end ${reverse.frame}');
+		reverse.update(60);
+		check(reverse.frame == 2, 'reverse steps back ${reverse.frame}');
+
+		var pingPong = new GifPlayback(gif);
+		pingPong.mode = PING_PONG;
+		pingPong.loops = 1;
+		var seen = [];
+		pingPong.onFrame = index -> seen.push(index);
+		var completed = false;
+		pingPong.onComplete = () -> completed = true;
+		pingPong.play(true);
+		for (_ in 0...40)
+			pingPong.update(50);
+		check(seen.join(",") == "1,2,3,2,1,0", 'ping pong order ${seen.join(",")}');
+		check(completed && pingPong.finished, "ping pong finishes after one loop");
+
+		var range = new GifPlayback(gif);
+		range.loops = 0;
+		range.playRange(1, 2);
+		check(range.frame == 1, 'range start ${range.frame}');
+		range.update(120);
+		check(range.frame == 2, 'range next ${range.frame}');
+		range.update(100);
+		check(range.frame == 1, 'range wraps ${range.frame}');
+		check(range.progress == 0, 'range progress ${range.progress}');
+
+		var once = new GifPlayback(gif);
+		once.loops = 1;
+		once.play(true);
+		for (_ in 0...20)
+			once.update(50);
+		check(once.finished && once.frame == 3, 'loops override ${once.frame}');
+	}
+
+	static function testCacheAndLoader()
+	{
+		var bytes = Base64.decode(FIXTURE);
+		GifCache.clear();
+		var first = GifCache.fromBytes("dance", bytes);
+		check(GifCache.fromBytes("dance", bytes) == first, "cache returns the same gif");
+		check(GifCache.memory == first.memorySize, 'cache memory ${GifCache.memory}');
+		GifCache.set("other", Gif.fromBytes(bytes));
+		GifCache.trim(first.memorySize);
+		check(GifCache.count == 1 && !GifCache.has("dance") && GifCache.has("other"), "cache trims the oldest");
+		GifCache.clear();
+		check(GifCache.memory == 0, "cache clear");
+
+		var loaded:Gif = null;
+		var failed:String = null;
+		GifLoader.load(bytes, gif -> loaded = gif);
+		GifLoader.load(Bytes.ofString("nope"), gif -> {}, error -> failed = error);
+		var waited = 0;
+		while ((loaded == null || failed == null) && waited < 500)
+		{
+			Sys.sleep(0.01);
+			GifLoader.poll();
+			waited++;
+		}
+		check(loaded != null && loaded.numFrames == 4, "async load");
+		check(failed != null, "async load reports errors");
+		check(!GifLoader.busy(), "loader idle after callbacks");
 	}
 }
