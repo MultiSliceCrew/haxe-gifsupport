@@ -4,9 +4,9 @@
 	"license": "MIT",
 	"tags": ["gif", "image", "animation", "decoder", "encoder", "cpp", "cross", "openfl", "flixel", "spritesheet"],
 	"description": "GIF decoding and encoding for Haxe, with a native C++ backend on hxcpp and a pure Haxe fallback for every other target.",
-	"version": "1.2.0",
+	"version": "1.3.0",
 	"classPath": "src",
-	"releasenote": "Ping-pong, reverse and ranged playback, frame events, background decoding, a GIF cache, exact frame timing and texture fitting for Flixel atlases.",
+	"releasenote": "GifTransform and GifEffects tools, smooth resizing and GifRecorder",
 	"contributors": ["Brenninho123"],
 	"dependencies": {}
 }

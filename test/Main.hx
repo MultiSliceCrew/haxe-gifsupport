@@ -8,6 +8,8 @@ import gifsupport.GifPlayback;
 import gifsupport.GifPlayMode;
 import gifsupport.GifCache;
 import gifsupport.GifLoader;
+import gifsupport.tools.GifEffects;
+import gifsupport.tools.GifTransform;
 import haxe.crypto.Base64;
 import haxe.crypto.Crc32;
 import haxe.io.Bytes;
@@ -34,6 +36,8 @@ class Main
 		testUtilities();
 		testPlayModes();
 		testCacheAndLoader();
+		testTransforms();
+		testEffects();
 
 		Sys.println('$checks checks, $failures failures');
 		if (failures > 0)
@@ -468,5 +472,91 @@ class Main
 		check(loaded != null && loaded.numFrames == 4, "async load");
 		check(failed != null, "async load reports errors");
 		check(!GifLoader.busy(), "loader idle after callbacks");
+	}
+
+	static function testTransforms()
+	{
+		var gif = Gif.fromBytes(Base64.decode(FIXTURE));
+
+		var flipped = GifTransform.flipX(gif);
+		check(flipped.frames[1].getPixel(24, 0, 5) == gif.frames[1].getPixel(24, 23, 5), "flipX");
+		check(GifTransform.flipX(flipped).frames[2].pixels.compare(gif.frames[2].pixels) == 0, "flipX twice");
+
+		var flippedY = GifTransform.flipY(gif);
+		check(flippedY.frames[0].getPixel(24, 6, 0) == gif.frames[0].getPixel(24, 6, 17), "flipY");
+
+		var rotated = GifTransform.rotate(gif, 1);
+		check(rotated.width == 18 && rotated.height == 24, "rotate size");
+		check(rotated.frames[1].getPixel(18, 17 - 4, 9) == gif.frames[1].getPixel(24, 9, 4), "rotate pixel");
+		var full = GifTransform.rotate(GifTransform.rotate(rotated, 1), 2);
+		check(full.frames[3].pixels.compare(gif.frames[3].pixels) == 0, "rotate four times");
+		check(GifTransform.rotate(gif, -1).frames[0].pixels.compare(GifTransform.rotate(gif, 3).frames[0].pixels) == 0, "rotate negative");
+
+		var pong = GifTransform.pingPong(gif);
+		check(pong.numFrames == 6 && pong.frames[4] == gif.frames[2] && pong.frames[5] == gif.frames[1], "pingPong");
+
+		var joined = GifTransform.concat(gif, GifTransform.resize(gif, 12, 9));
+		check(joined.numFrames == 8 && joined.width == 24 && joined.frames[7].pixels.length == 24 * 18 * 4, "concat resizes");
+
+		var doubled = gif.withFrames(gif.width, gif.height, [gif.frames[0], gif.frames[0], gif.frames[1]]);
+		var merged = GifTransform.removeDuplicates(doubled);
+		check(merged.numFrames == 2 && merged.frames[0].delay == 160, "removeDuplicates");
+
+		check(GifTransform.withDelay(gif, 50).duration == 200, "withDelay");
+		check(Math.abs(GifTransform.withDuration(gif, 180).duration - 180) <= 4, 'withDuration ${GifTransform.withDuration(gif, 180).duration}');
+
+		var smooth = gif.resize(12, 9, true);
+		check(smooth.width == 12 && smooth.frames[0].pixels.length == 12 * 9 * 4, "smooth resize");
+		check(GifTransform.scale(gif, 0.5).width == 12, "scale");
+		var fitted = GifTransform.fitInside(gif, 12, 100);
+		check(fitted.width == 12 && fitted.height == 9, 'fitInside ${fitted.width}x${fitted.height}');
+
+		var padded = GifTransform.pad(gif, 30, 20, 0xFF112233);
+		check(padded.frames[0].getPixel(30, 0, 0) == 0xFF112233, "pad color");
+		check(padded.frames[2].getPixel(30, 3 + 5, 1 + 4) == gif.frames[2].getPixel(24, 5, 4), "pad offset");
+
+		var trimmed = GifTransform.trim(GifTransform.pad(gif, 40, 30));
+		check(trimmed.width <= 24 && trimmed.height <= 18, 'trim ${trimmed.width}x${trimmed.height}');
+
+		check(Gif.fromBytes(GifTransform.rotate(gif, 1).encode()).width == 18, "rotated encodes");
+	}
+
+	static function testEffects()
+	{
+		var gif = Gif.fromBytes(Base64.decode(FIXTURE));
+
+		var gray = GifEffects.grayscale(gif);
+		var pixel = gray.frames[1].getPixel(24, 10, 6);
+		check(((pixel >> 16) & 0xFF) == ((pixel >> 8) & 0xFF) && ((pixel >> 8) & 0xFF) == (pixel & 0xFF), "grayscale");
+
+		var inverted = GifEffects.invert(GifEffects.invert(gif));
+		check(inverted.frames[0].pixels.compare(gif.frames[0].pixels) == 0, "invert twice");
+
+		var half = GifEffects.opacity(gif, 0.5);
+		var original = gif.frames[1].getPixel(24, 10, 6);
+		check(((half.frames[1].getPixel(24, 10, 6) >>> 24) & 0xFF) == Math.round(((original >>> 24) & 0xFF) * 0.5), "opacity");
+
+		var faded = GifEffects.fade(gif, true, false);
+		check(((faded.frames[0].getPixel(24, 10, 6) >>> 24) & 0xFF) == 0, "fade in starts clear");
+
+		var white = GifEffects.tint(gif, 0xFFFFFF);
+		check(white.frames[2].pixels.compare(gif.frames[2].pixels) == 0, "white tint keeps colors");
+
+		var neutral = GifEffects.adjust(gif);
+		check(neutral.frames[0].pixels.compare(gif.frames[0].pixels) == 0, "neutral adjust");
+
+		var dominant = GifEffects.dominantColor(gif, 1);
+		check((dominant >>> 24) == 0xFF, "dominant color");
+
+		var keyed = GifEffects.chromaKey(gif, dominant & 0xFFFFFF, 8);
+		var transparent = 0;
+		var position = 3;
+		while (position < keyed.frames[1].pixels.length)
+		{
+			if (keyed.frames[1].pixels.get(position) == 0)
+				transparent++;
+			position += 4;
+		}
+		check(transparent > 0, "chroma key");
 	}
 }

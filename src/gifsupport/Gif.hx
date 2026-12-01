@@ -149,79 +149,27 @@ class Gif
 
 	public function slice(start:Int, ?end:Int):Gif
 	{
-		var selected = frames.slice(start, end == null ? frames.length : end);
-		if (selected.length == 0)
-			throw new GifException("Slice contains no frames");
-		return copyWith(width, height, selected);
+		return gifsupport.tools.GifTransform.slice(this, start, end);
 	}
 
 	public function reverse():Gif
 	{
-		var reversed = frames.copy();
-		reversed.reverse();
-		return copyWith(width, height, reversed);
+		return gifsupport.tools.GifTransform.reverse(this);
 	}
 
 	public function withSpeed(speed:Float):Gif
 	{
-		if (speed <= 0)
-			throw new GifException('Invalid speed $speed');
-
-		return copyWith(width, height, [
-			for (frame in frames)
-			{
-				var delay = Math.round(frame.delay / speed);
-				frame.withDelay(delay < 20 ? 20 : delay);
-			}
-		]);
+		return gifsupport.tools.GifTransform.withSpeed(this, speed);
 	}
 
 	public function crop(x:Int, y:Int, cropWidth:Int, cropHeight:Int):Gif
 	{
-		if (x < 0 || y < 0 || cropWidth <= 0 || cropHeight <= 0 || x + cropWidth > width || y + cropHeight > height)
-			throw new GifException('Invalid crop rectangle $x,$y ${cropWidth}x$cropHeight');
-
-		var result = new Array<GifFrame>();
-		for (frame in frames)
-		{
-			var pixels = Bytes.alloc(cropWidth * cropHeight * 4);
-			for (row in 0...cropHeight)
-				pixels.blit(row * cropWidth * 4, frame.pixels, ((y + row) * width + x) * 4, cropWidth * 4);
-			result.push(new GifFrame(pixels, frame.delay, frame.disposal, 0, 0, cropWidth, cropHeight));
-		}
-		return copyWith(cropWidth, cropHeight, result);
+		return gifsupport.tools.GifTransform.crop(this, x, y, cropWidth, cropHeight);
 	}
 
-	public function resize(newWidth:Int, newHeight:Int):Gif
+	public function resize(newWidth:Int, newHeight:Int, smooth:Bool = false):Gif
 	{
-		if (newWidth <= 0 || newHeight <= 0 || newWidth > 65535 || newHeight > 65535)
-			throw new GifException('Invalid size ${newWidth}x$newHeight');
-
-		var sourceX = [for (x in 0...newWidth) Std.int(x * width / newWidth)];
-		var sourceY = [for (y in 0...newHeight) Std.int(y * height / newHeight)];
-		var result = new Array<GifFrame>();
-
-		for (frame in frames)
-		{
-			var pixels = Bytes.alloc(newWidth * newHeight * 4);
-			var source = frame.pixels;
-			var target = 0;
-			for (y in 0...newHeight)
-			{
-				var rowStart = sourceY[y] * width;
-				for (x in 0...newWidth)
-				{
-					var position = (rowStart + sourceX[x]) * 4;
-					pixels.set(target, source.get(position));
-					pixels.set(target + 1, source.get(position + 1));
-					pixels.set(target + 2, source.get(position + 2));
-					pixels.set(target + 3, source.get(position + 3));
-					target += 4;
-				}
-			}
-			result.push(new GifFrame(pixels, frame.delay, frame.disposal, 0, 0, newWidth, newHeight));
-		}
-		return copyWith(newWidth, newHeight, result);
+		return gifsupport.tools.GifTransform.resize(this, newWidth, newHeight, smooth);
 	}
 
 	public function toSpriteSheet(columns:Int = 0, padding:Int = 0):GifSpriteSheet
@@ -229,7 +177,7 @@ class Gif
 		return GifSpriteSheet.fromGif(this, columns, padding);
 	}
 
-	function copyWith(newWidth:Int, newHeight:Int, newFrames:Array<GifFrame>):Gif
+	public function withFrames(newWidth:Int, newHeight:Int, newFrames:Array<GifFrame>):Gif
 	{
 		return new Gif(newWidth, newHeight, loopCount, newFrames, version, backgroundColor, pixelAspectRatio, comments.copy());
 	}

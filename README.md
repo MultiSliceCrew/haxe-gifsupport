@@ -7,7 +7,9 @@ A Haxe/C++ library to support GIF files for projects that use Haxe.
 - Probes GIF info without decoding pixels, or decodes only the first frames
 - Encodes RGBA frames into animated GIFs, with automatic palette generation and transparency
 - Frame difference optimization, Floyd-Steinberg dithering and comment writing
-- Slice, reverse, crop, resize and speed up animations
+- Slice, reverse, ping-pong, join, crop, trim, pad, resize (nearest or smooth), flip and rotate animations
+- Color effects: grayscale, invert, tint, brightness, contrast, saturation, opacity, fades and chroma key
+- Record any OpenFL display object or the whole stage into a GIF
 - Sprite sheet export with Sparrow XML and JSON atlases
 - Native C++ backend on hxcpp targets (Windows, Linux, macOS, Android, iOS)
 - Pure Haxe fallback for every other target (HTML5, HashLink, Neko, JS, interp)
@@ -122,6 +124,38 @@ var small = gif.resize(160, 120);
 
 Every method returns a new `Gif` and keeps the loop count and comments.
 
+More edits live in `gifsupport.tools` and read well with `using`:
+
+```haxe
+using gifsupport.tools.GifTransform;
+using gifsupport.tools.GifEffects;
+
+var mirrored = gif.flipX();
+var sideways = gif.rotate(1);
+var loop = gif.pingPong();
+var both = gif.concat(other);
+var thumb = gif.fitInside(128, 128);
+var boxed = gif.pad(320, 240, 0xFF000000);
+var tight = gif.trim();
+var smaller = gif.removeDuplicates();
+var timed = gif.withDuration(2000);
+
+var gray = gif.grayscale();
+var red = gif.tint(0xFF0000, 0.5);
+var punchy = gif.adjust(0.1, 0.2, 0.3);
+var ghost = gif.opacity(0.5).fade(true, true);
+var keyed = gif.chromaKey(0x00FF00, 40);
+var main = gif.dominantColor();
+```
+
+| `GifTransform` | `GifEffects` |
+| --- | --- |
+| `slice`, `reverse`, `pingPong`, `concat` | `grayscale`, `invert`, `tint` |
+| `withSpeed`, `withDelay`, `withDuration`, `removeDuplicates` | `adjust` (brightness, contrast, saturation) |
+| `crop`, `trim`, `pad` | `opacity`, `fade` |
+| `resize` (nearest or smooth), `scale`, `fitInside` | `replaceColor`, `chromaKey` |
+| `flipX`, `flipY`, `rotate` (quarter turns) | `dominantColor`, `mapPixels` |
+
 ### Sprite sheets
 
 ```haxe
@@ -147,6 +181,18 @@ bitmap.addEventListener(Event.COMPLETE, onDone);
 ```
 
 `GifBitmap.toBitmapData(gif, index)` converts a single frame to `BitmapData`, `GifBitmap.spriteSheetToBitmapData(sheet)` converts a sprite sheet and `GifBitmap.rgbaToBitmapData(pixels, width, height)` converts any RGBA buffer.
+
+### Recording
+
+```haxe
+var recorder = new gifsupport.openfl.GifRecorder();
+recorder.startStage(15, 0.5);
+
+var gif = recorder.stop();
+gif.save("capture.gif");
+```
+
+`GifRecorder` draws any `DisplayObject` (or the whole stage) at the chosen frame rate and scale, keeps the real time between frames as the delay and stops on its own after `maxFrames`.
 
 ### HaxeFlixel
 
@@ -204,6 +250,17 @@ GifCache.maxMemory = 128 * 1024 * 1024;
 ```
 
 `GifLoader` decodes on another thread on targets with threads and calls back on the main thread (Lime's update loop, or `haxe.MainLoop`; call `GifLoader.poll()` yourself in other setups). On other targets it decodes right away. `GifCache` keeps decoded GIFs by key and drops the oldest ones when `maxMemory` is reached. `gif.memorySize` tells how many bytes the frames use.
+
+## Packages
+
+| Package | Contents |
+| --- | --- |
+| `gifsupport` | `Gif`, `GifFrame`, `GifInfo`, `GifEncoder`, `GifPlayback`, `GifLoader`, `GifCache`, `GifSpriteSheet` |
+| `gifsupport.tools` | `GifTransform` and `GifEffects` |
+| `gifsupport.openfl` | `GifBitmap` and `GifRecorder` |
+| `gifsupport.flixel` | `FlxGifSprite` and `FlxGifAtlas` |
+| `gifsupport.backend` | Native and pure Haxe decoders and encoders (internal) |
+| `gifsupport.native` | hxcpp externs (internal) |
 
 ## Backends
 
