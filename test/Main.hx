@@ -6,6 +6,8 @@ import gifsupport.GifException;
 import gifsupport.GifFrame;
 import gifsupport.GifPlayback;
 import gifsupport.GifPlayMode;
+import gifsupport.GifStream;
+import gifsupport.GifStreamPlayer;
 import gifsupport.GifCache;
 import gifsupport.GifLoader;
 import gifsupport.tools.GifEffects;
@@ -38,6 +40,7 @@ class Main
 		testCacheAndLoader();
 		testTransforms();
 		testEffects();
+		testStream();
 
 		Sys.println('$checks checks, $failures failures');
 		if (failures > 0)
@@ -558,5 +561,68 @@ class Main
 			position += 4;
 		}
 		check(transparent > 0, "chroma key");
+	}
+
+	static function testStream()
+	{
+		var bytes = Base64.decode(FIXTURE);
+		var stream = new GifStream(bytes);
+		check(stream.width == 24 && stream.height == 18 && stream.numFrames == 4, 'stream size');
+		check(stream.frame == 0, 'stream starts at frame 0');
+		check(normalizedCrc(stream.pixels) == FIXTURE_CRCS[0], 'stream frame 0 pixels');
+		for (i in 1...4)
+		{
+			stream.next();
+			check(normalizedCrc(stream.pixels) == FIXTURE_CRCS[i], 'stream frame $i pixels');
+		}
+		check(stream.next() == 0 && normalizedCrc(stream.pixels) == FIXTURE_CRCS[0], 'stream wraps');
+		stream.seek(2);
+		check(normalizedCrc(stream.pixels) == FIXTURE_CRCS[2], 'stream seek forward');
+		stream.seek(1);
+		check(normalizedCrc(stream.pixels) == FIXTURE_CRCS[1], 'stream seek back');
+		check(stream.duration == 360 && stream.playCount == 3, 'stream timing ${stream.duration}');
+		check(stream.getFrameIndexAt(85) == 1 && stream.getFrameIndexAt(10000) == 3, 'stream frame at time');
+
+		var keyed = new GifStream(bytes, 0, 2);
+		for (i in 0...4)
+			keyed.next();
+		keyed.seek(3);
+		check(normalizedCrc(keyed.pixels) == FIXTURE_CRCS[3], 'keyframe seek');
+		keyed.seek(2);
+		check(normalizedCrc(keyed.pixels) == FIXTURE_CRCS[2], 'keyframe seek back');
+
+		var small = new GifStream(bytes, 10);
+		check(small.step == 4 && small.outputWidth == 6 && small.outputHeight == 5, 'stream downscale ${small.outputWidth}x${small.outputHeight}');
+		check(small.pixels.length == 6 * 5 * 4, 'stream downscale buffer');
+
+		var gif = Gif.fromBytes(bytes);
+		var expected = gif.resize(12, 9).frames[0].pixels.length;
+		check(new GifStream(bytes, 12).pixels.length == expected, 'stream half size');
+
+		var player = new GifStreamPlayer(new GifStream(bytes));
+		var frames = 0;
+		var loops = 0;
+		var completed = false;
+		player.onFrame = _ -> frames++;
+		player.onLoop = () -> loops++;
+		player.onComplete = () -> completed = true;
+		player.play();
+		check(!player.update(79), 'player waits for the delay');
+		check(player.update(1) && player.stream.frame == 1, 'player advances');
+		for (_ in 0...200)
+			player.update(20);
+		check(completed && !player.playing && loops == 2, 'player completes after the play count, loops $loops');
+		check(player.stream.frame == 3, 'player stops on the last frame');
+
+		var thrown = false;
+		try
+		{
+			new GifStream(Bytes.ofString("nope"));
+		}
+		catch (e:Dynamic)
+		{
+			thrown = true;
+		}
+		check(thrown, 'stream rejects bad data');
 	}
 }

@@ -11,67 +11,22 @@ class HaxeDecoder
 		var parsed = GifParser.parse(bytes, true, maxFrames);
 		var width = parsed.width;
 		var height = parsed.height;
-		var canvas = Bytes.alloc(width * height * 4);
-		canvas.fill(0, canvas.length, 0);
-		var saved:Bytes = null;
+		var compositor = new GifCompositor(width, height);
 		var frames = new Array<GifFrame>();
 
 		for (raw in parsed.frames)
 		{
-			var framePixels:Float = raw.width * 1.0 * raw.height;
-
-			if (raw.disposal == 3)
-				saved = canvas.sub(0, canvas.length);
-
-			if (framePixels > 0 && framePixels <= GifParser.MAX_CANVAS_PIXELS)
-			{
-				var indices = Bytes.alloc(raw.width * raw.height);
-				var decoded = decompress(raw, indices);
-				var rowMap = buildRowMap(raw.height, raw.interlaced);
-				var palette = raw.palette;
-				var paletteSize = palette == null ? 0 : Std.int(palette.length / 3);
-
-				for (n in 0...decoded)
-				{
-					var index = indices.get(n);
-					if (index == raw.transparentIndex || index >= paletteSize)
-						continue;
-
-					var x = raw.left + n % raw.width;
-					var y = raw.top + rowMap[Std.int(n / raw.width)];
-					if (x >= width || y >= height)
-						continue;
-
-					var target = (y * width + x) * 4;
-					var color = index * 3;
-					canvas.set(target, palette.get(color));
-					canvas.set(target + 1, palette.get(color + 1));
-					canvas.set(target + 2, palette.get(color + 2));
-					canvas.set(target + 3, 255);
-				}
-			}
-
-			frames.push(new GifFrame(canvas.sub(0, canvas.length), raw.delay, raw.disposal, raw.left, raw.top, raw.width, raw.height, raw.interlaced));
-
-			if (raw.disposal == 2)
-			{
-				var right = raw.left + raw.width < width ? raw.left + raw.width : width;
-				var bottom = raw.top + raw.height < height ? raw.top + raw.height : height;
-				if (right > raw.left)
-					for (y in raw.top...bottom)
-						canvas.fill((y * width + raw.left) * 4, (right - raw.left) * 4, 0);
-			}
-			else if (raw.disposal == 3 && saved != null)
-			{
-				canvas.blit(0, saved, 0, saved.length);
-			}
+			compositor.draw(raw);
+			frames.push(new GifFrame(compositor.canvas.sub(0, compositor.canvas.length), raw.delay, raw.disposal, raw.left, raw.top, raw.width, raw.height,
+				raw.interlaced));
+			compositor.dispose(raw);
 		}
 
 		return new Gif(width, height, parsed.loopCount, frames, parsed.version, parsed.backgroundColor,
 			GifParser.aspectRatioToFloat(parsed.aspectRatio), parsed.comments);
 	}
 
-	static function buildRowMap(height:Int, interlaced:Bool):Vector<Int>
+	public static function buildRowMap(height:Int, interlaced:Bool):Vector<Int>
 	{
 		var rowMap = new Vector<Int>(height);
 		if (interlaced)
@@ -97,7 +52,7 @@ class HaxeDecoder
 		return rowMap;
 	}
 
-	static function decompress(frame:ParsedFrame, indices:Bytes):Int
+	public static function decompress(frame:ParsedFrame, indices:Bytes):Int
 	{
 		var total = indices.length;
 		var minCodeSize = frame.minCodeSize;

@@ -16,6 +16,7 @@ A Haxe/C++ library to support GIF files for projects that use Haxe.
 - Ready-to-use OpenFL `Bitmap` and HaxeFlixel `FlxSprite` players
 - Forward, reverse and ping-pong playback, frame ranges and frame events
 - Background decoding on threaded targets and a memory-limited GIF cache
+- Streaming playback that decodes one frame at a time for huge GIFs, with downscaling and keyframes
 - Flixel animations that keep the delay of every frame and fit the GPU texture size
 - No external dependencies
 
@@ -251,14 +252,27 @@ GifCache.maxMemory = 128 * 1024 * 1024;
 
 `GifLoader` decodes on another thread on targets with threads and calls back on the main thread (Lime's update loop, or `haxe.MainLoop`; call `GifLoader.poll()` yourself in other setups). On other targets it decodes right away. `GifCache` keeps decoded GIFs by key and drops the oldest ones when `maxMemory` is reached. `gif.memorySize` tells how many bytes the frames use.
 
+### Streaming big GIFs
+
+```haxe
+var stream = GifStream.fromFile("assets/images/huge.gif", 512, 16);
+stream.next();
+var rgba = stream.pixels;
+
+var bitmap = GifStreamBitmap.fromAsset("assets/images/huge.gif", 512);
+var sprite = new FlxGifStreamSprite(0, 0, GifStream.fromFile(path, 512));
+```
+
+`GifStream` keeps the compressed frames and decodes one frame at a time into a single canvas, so memory stays around `width * height * 8` bytes no matter how many frames the file has. `maxSize` halves the output until it fits, and the players scale it back to the original size. `keyframeInterval` stores a canvas every N frames so `seek` going backwards does not replay from the start. `GifStreamPlayer` handles the timing, loops and play count, and `GifStreamBitmap` and `FlxGifStreamSprite` upload each new frame into one texture.
+
 ## Packages
 
 | Package | Contents |
 | --- | --- |
-| `gifsupport` | `Gif`, `GifFrame`, `GifInfo`, `GifEncoder`, `GifPlayback`, `GifLoader`, `GifCache`, `GifSpriteSheet` |
+| `gifsupport` | `Gif`, `GifFrame`, `GifInfo`, `GifEncoder`, `GifPlayback`, `GifLoader`, `GifCache`, `GifSpriteSheet`, `GifStream`, `GifStreamPlayer` |
 | `gifsupport.tools` | `GifTransform` and `GifEffects` |
-| `gifsupport.openfl` | `GifBitmap` and `GifRecorder` |
-| `gifsupport.flixel` | `FlxGifSprite` and `FlxGifAtlas` |
+| `gifsupport.openfl` | `GifBitmap`, `GifStreamBitmap` and `GifRecorder` |
+| `gifsupport.flixel` | `FlxGifSprite`, `FlxGifStreamSprite` and `FlxGifAtlas` |
 | `gifsupport.backend` | Native and pure Haxe decoders and encoders (internal) |
 | `gifsupport.native` | hxcpp externs (internal) |
 
@@ -276,7 +290,7 @@ The C++ sources live in `project/` and are compiled into the hxcpp build automat
 ## Limits
 
 - Canvas size is capped at 67,108,864 pixels per frame
-- All frames are kept decoded in memory, so very long or very large animations use `width * height * 4 * frames` bytes
+- `Gif` keeps all frames decoded in memory (`width * height * 4 * frames` bytes), use `GifStream` for very long or very large animations
 
 ## Tests
 
